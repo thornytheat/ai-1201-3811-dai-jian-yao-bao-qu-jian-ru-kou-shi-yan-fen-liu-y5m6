@@ -66,6 +66,10 @@ def specification(attrs):
     return mutex, salt, share, error_limit, minimum
 
 
+def launch_priority(attrs):
+    return safe_scalar(attrs.get('launch_priority'), 0)
+
+
 def breaker(history, share, error_limit, minimum):
     control, variant, errors = history
     total = control + variant
@@ -81,26 +85,57 @@ def breaker(history, share, error_limit, minimum):
     return 'healthy'
 
 
+def guarded(item, request, runtime):
+    """Resolve one active experiment to its health and arm, or a stable reason."""
+    spec = specification(item.candidate.row['attributes'])
+    if spec is None:
+        return None, {'arm': 'stable', 'reason': 'malformed_policy', 'program': item.candidate.identity}
+    mutex, salt, share, error_limit, minimum = spec
+    health = breaker(runtime['counts'](item.candidate.identity, request), share, error_limit, minimum)
+    if health not in ('warming_up', 'healthy'):
+        return None, {'arm': 'stable', 'reason': health, 'program': item.candidate.identity}
+    assigned = int(assignment_key(salt, request.scope, request.subject)[:16], 16) * 10000 // (1 << 64)
+    arm = 'variant' if assigned < share else 'control'
+    return (mutex, salt, share, arm, health, assigned), None
+
+
 def rank(experiments, request, metadata, runtime):
     if not experiments:
         return (), {'arm': 'stable', 'reason': 'no_eligible_program'}
+
+    pools = {}
     for item in experiments:
-        spec = specification(item.candidate.row['attributes'])
-        if spec is None:
-            continue
-        mutex, salt, share, error_limit, minimum = spec
-        program = item.candidate.identity
+        attrs = item.candidate.row.get('attributes', {})
+        mutex = attrs.get('mutex')
+        if isinstance(mutex, str) and mutex:
+            pools.setdefault(mutex, []).append(item)
+    if not pools:
+        return (), {'arm': 'stable', 'reason': 'mutex_owned_or_malformed_policy'}
+
+    def priority(item):
+        return launch_priority(item.candidate.row.get('attributes', {}))
+
+    # Evaluate mutex pools in a fixed order so the same request cannot fill two groups.
+    for mutex in sorted(pools):
+        ranked = sorted(pools[mutex], key=lambda item: (-priority(item), item.candidate.identity))
         owner = runtime['owner'](request.subject, request.scope, mutex)
-        if owner is not None and owner != program:
-            continue
-        health = breaker(runtime['counts'](program, request), share, error_limit, minimum)
-        if health not in ('warming_up', 'healthy'):
-            return (), {'arm': 'stable', 'reason': health, 'program': program}
-        assigned = int(assignment_key(salt, request.scope, request.subject)[:16], 16) * 10000 // (1 << 64)
-        arm = 'variant' if assigned < share else 'control'
-        existing = runtime['assignment'](request.subject, request.scope, mutex, program, arm)
-        return [item], {'arm': existing, 'bucket': assigned, 'program': program, 'mutex_group': mutex,
-                        'health': health}
+        incumbent = next((item for item in ranked if item.candidate.identity == owner), None)
+        # A family keeps its program unless a live experiment outranks it. A strictly higher
+        # priority takes over at once (no waiting, so the launch does not miss its ramp-up); the
+        # old receipt is invalidated instead of being allowed to keep reporting exposure. Once the
+        # incumbent is no longer eligible (blocked or expired) it is absent from `ranked`, so any
+        # live program can claim the family rather than leaving it stranded on the stable page.
+        if incumbent is not None and priority(incumbent) >= priority(ranked[0]):
+            winner = incumbent
+        else:
+            winner = ranked[0]
+        resolved, refused = guarded(winner, request, runtime)
+        if refused is not None:
+            return (), dict(refused, mutex_group=mutex)
+        _, _, _, arm, health, assigned = resolved
+        stored_arm = runtime['assignment'](request.subject, request.scope, mutex, winner.candidate.identity, arm)
+        return [winner], {'arm': stored_arm, 'bucket': assigned, 'program': winner.candidate.identity,
+                          'mutex_group': mutex, 'health': health}
     return (), {'arm': 'stable', 'reason': 'mutex_owned_or_malformed_policy'}
 
 

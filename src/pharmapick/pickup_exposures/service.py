@@ -37,7 +37,8 @@ def check_replay(con, request, principal, view, payload):
     if existing['request_hash'] != input_signature(payload):
         raise ShiftConflict('request_id_reused', head=view.cursor)
     recorded = json.loads(existing['result'])
-    if safety_changed(recorded, view) or potential_expiry(recorded, request.at):
+    if (safety_changed(recorded, view) or potential_expiry(recorded, request.at)
+            or assignment_superseded(con, existing, recorded)):
         raise ShiftConflict('request_receipt_expired', head=view.cursor)
     return identity, recorded
 
@@ -56,9 +57,20 @@ def open_receipt(con, ticket, principal, view):
     stored = look_up(con, ticket)
     if stored is not None and same_principal(stored, principal) and same_edition(stored, view):
         saved = json.loads(stored['result'])
-        if not safety_changed(saved, view):
+        if not safety_changed(saved, view) and not assignment_superseded(con, stored, saved):
             return saved
     return None
+
+
+def assignment_superseded(con, stored, result):
+    """True once another experiment has taken over this family's group slot."""
+    selection = result.get('selection') or {}
+    program, mutex = selection.get('program'), selection.get('mutex_group')
+    if not isinstance(program, str) or not isinstance(mutex, str) or not mutex:
+        return False
+    held = con.execute('SELECT program FROM entrance_assignments WHERE scope=? AND subject=? AND mutex=?',
+                       (stored['scope'], stored['subject'], mutex)).fetchone()
+    return held is None or held['program'] != program
 
 
 def summarize(con, principal, scope, view):
@@ -98,14 +110,29 @@ def session(con):
         return row['program'] if row is not None else None
 
     def assign(subject, scope, mutex, program, arm):
-        con.execute('INSERT OR IGNORE INTO entrance_assignments VALUES (?,?,?,?,?)', (scope, subject, mutex, program, arm))
+        # The rank stage already decided whether a live experiment outranks the incumbent, so the
+        # winner takes the slot atomically. The (scope,subject,mutex) key keeps one holder per
+        # family. Once a family is on a program its arm is frozen, so changing terminals or
+        # replaying the same configuration cannot move it to another bucket.
+        existing = stored(subject, scope, mutex)
+        if existing is not None and existing['program'] == program:
+            return existing['arm']
+        con.execute('INSERT INTO entrance_assignments VALUES (?,?,?,?,?) '
+                    'ON CONFLICT(scope,subject,mutex) DO UPDATE SET program=excluded.program, arm=excluded.arm',
+                    (scope, subject, mutex, program, arm))
         return stored(subject, scope, mutex)['arm']
 
     def counts(program, request):
         cut = request.at - timedelta(minutes=35)
+        # Only families still assigned to this program count, so a takeover cannot make one
+        # family a sample of two experiments inside the same observation window.
         values = con.execute(
-            'SELECT arm, COUNT(*) AS observations, SUM(failed) AS errors FROM entrance_exposures '
-            'WHERE program=? AND scope=? AND occurred>? AND occurred<=? GROUP BY arm',
+            'SELECT e.arm AS arm, COUNT(*) AS observations, SUM(e.failed) AS errors '
+            'FROM entrance_exposures e '
+            'JOIN entrance_receipts r ON r.ticket=e.receipt '
+            'WHERE e.program=? AND e.scope=? AND e.occurred>? AND e.occurred<=? '
+            'AND EXISTS (SELECT 1 FROM entrance_assignments a WHERE a.scope=e.scope '
+            'AND a.subject=r.subject AND a.program=e.program) GROUP BY e.arm',
             (program, request.scope, cut.isoformat(), request.at.isoformat()),
         ).fetchall()
         groups = {row['arm']: row['observations'] for row in values}
@@ -128,6 +155,14 @@ def record_exposure(con, ticket, principal, at, failed, received_at):
     arm, program = selection.get('arm'), selection.get('program')
     if arm not in ('control', 'variant') or not program:
         raise InputProblem('receipt_was_not_exposed_to_experiment', 'receipt')
+    # A receipt only reports exposure while its program still owns the family's group slot.
+    # Otherwise a family that switched after a takeover would count as a sample of two programs.
+    mutex = selection.get('mutex_group')
+    held = None if not isinstance(mutex, str) or not mutex else con.execute(
+        'SELECT program FROM entrance_assignments WHERE scope=? AND subject=? AND mutex=?',
+        (receipt['scope'], receipt['subject'], mutex)).fetchone()
+    if held is None or held['program'] != program:
+        raise InputProblem('unknown_or_invalidated_receipt', 'receipt')
     prior = con.execute('SELECT occurred, failed FROM entrance_exposures WHERE receipt=?', (ticket,)).fetchone()
     if prior is not None:
         if (prior['occurred'], prior['failed']) != (at.isoformat(), int(failed)):

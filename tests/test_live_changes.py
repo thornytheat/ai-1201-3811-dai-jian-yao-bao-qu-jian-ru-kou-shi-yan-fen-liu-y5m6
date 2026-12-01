@@ -1,24 +1,29 @@
 from copy import deepcopy
-from dataclasses import replace
 
 from pharmapick.guardrail_traffic.service import breaker
 
 
-def test_different_program_cannot_take_over_persisted_mutex(desk, payload, principal, opening):
-    before = desk.query(payload,principal)
-    duplicate = deepcopy(opening['changes'][0])
-    duplicate['id']='new-program'
-    duplicate['body']['attributes']['launch_priority']=100
-    stop = {'id':'retire-first-program','kind':'block','op':'put',
-            'body':{'scope':payload['clinic'],'target':'entrance-001'}}
-    desk.publish({'publication':'propose-replacement','expected_cursor':1,'changes':[duplicate,stop]})
-    rerouted = desk.query(payload,principal)
+def test_higher_priority_program_takes_over_a_family_that_already_joined(desk, payload, principal, opening):
+    before = desk.query(payload, principal)
+    new_program = deepcopy(opening['changes'][0])
+    new_program['id'] = 'new-program'
+    new_program['body']['attributes']['launch_priority'] = 100
+    desk.publish({'publication': 'propose-replacement', 'expected_cursor': 1, 'changes': [new_program]})
+    rerouted = desk.query(dict(payload, request_id='after-new-program'), principal)
     assert before['selection']['program'] == 'entrance-001'
-    assert rerouted['selection']['arm'] == 'stable'
-    another = replace(principal,subject='new-payer')
-    new_subject = desk.query(dict(payload,subject=another.subject,request_id='new-program'),another)
-    assert new_subject['selection']['program'] == 'new-program'
-    assert new_subject['selection']['arm'] in ('variant','control')
+    assert rerouted['selection']['program'] == 'new-program'
+    assert rerouted['selection']['mutex_group'] == before['selection']['mutex_group']
+    assert rerouted['pickup_entry'][0]['id'] == 'new-program'
+
+
+def test_equal_priority_keeps_the_family_on_its_first_program(desk, payload, principal, opening):
+    before = desk.query(payload, principal)
+    duplicate = deepcopy(opening['changes'][0])
+    duplicate['id'] = 'same-priority'
+    desk.publish({'publication': 'equal-priority', 'expected_cursor': 1, 'changes': [duplicate]})
+    again = desk.query(dict(payload, request_id='same-priority'), principal)
+    assert again['selection']['program'] == before['selection']['program']
+    assert again['pickup_entry'][0]['id'] == 'entrance-001'
 
 
 def test_sample_ratio_breaker_waits_for_sufficient_actual_exposures():

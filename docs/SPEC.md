@@ -26,10 +26,21 @@
 
 发布和代际切换串行提交。`generation` 表示被读到的目录，`cursor` 表示最近成功的目录写操作。切换旧代际时当前停用登记仍然生效。`valid_from` 包含起始时点，`valid_until` 到达即失效。读取方先锁定一个发布视图，再沿检索、资质判断、结果编排及回执写入传递版本。
 
+## 归属与实验接管
+
+家庭在同一运力组（`mutex`）内只保留一个生效归属，记录在 `entrance_assignments`，主键为范围、主体与运力组。归属一旦建立，等到同运力组的实验上线后，分到新实验也按接管规则处理：
+
+- 新实验的 `launch_priority`（缺省 0）严格高于当前归属的实验时，立即接管该家庭；不等待旧实验观测窗结束，避免高优实验错过放量。
+- 优先级相同或更低时，家庭保留首次命中的实验，避免重复查询来回换组。
+- 当前归属的实验被停用或过期后不再出现在可裁决候选里，任何仍然生效的实验都可以接手，家庭不会滞留在稳定页。
+- 接手的实验参数非法（如 `variant_basis_points` 越界）时，决定回落到 `serve-stable-pickup`，`selection.reason` 为 `malformed_policy`。
+
+分桶只取决于 `salt`、范围和主体；固定实验配置下换终端、换幂等键或重启服务，`bucket` 与 `arm` 都不变。
+
 ## 结果
 
-正常动作 `route-herbal-pickup` 会返回 `pickup_entry` 及入选来源。无法自动裁决时返回 `serve-stable-pickup`，`reasons` 按业务拒绝原因汇总。回执绑定主体、即时授权组和发布游标，重试相同幂等键可凭回执复现当期决策。`as_of` 为决策时点，`decision_window` 列明复核截止时点。授权变化、运行禁用生效或回执到期后，重新查询需要使用新的幂等键。
+正常动作 `route-herbal-pickup` 会返回 `pickup_entry` 及入选来源。无法自动裁决时返回 `serve-stable-pickup`，`reasons` 按业务拒绝原因汇总。回执绑定主体、即时授权组和发布游标，重试相同幂等键可凭回执复现当期决策。`as_of` 为决策时点，`decision_window` 列明复核截止时点。授权变化、运行禁用生效、归属被其他实验接管或回执到期后，重新查询需要使用新的幂等键。
 
-实际曝光写入 `POST /entrance/receipts/{identity}/exposure` 或 `pharmapick observe`。曝光须落在裁决后十五分钟内。同一回执只计一次。超过失败比例或样本配比分布失衡时回落到稳定入口。
+实际曝光写入 `POST /entrance/receipts/{identity}/exposure` 或 `pharmapick observe`。曝光须落在裁决后十五分钟内。同一回执只计一次。超过失败比例或样本配比分布失衡时回落到稳定入口。只允许当前仍持有该运力组归属的回执上报曝光；已被接管的旧回执上报 `unknown_or_invalidated_receipt`，这样同一家庭在同一观测窗里不会成为两个实验的样本。
 
 值班签收可调用 `POST /entrance/receipts/{identity}/handoff-kiosk?scope=willow-clinic`，请求体为 `{"choice":"候选标识"}`。调用者须具备当期回执的主体和授权组。服务保存首次签收时间、回执版本及业务证据。
