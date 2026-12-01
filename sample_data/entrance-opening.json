@@ -1,0 +1,155 @@
+{
+  "publication": "entrance-opening-sheet",
+  "expected_cursor": 0,
+  "changes": [
+    {
+      "id": "entrance-001",
+      "kind": "entrance",
+      "op": "put",
+      "body": {
+        "label": "Pickup kiosk family access flow",
+        "text": "Pickup kiosk with chilled locker for sealed packages",
+        "scope": "willow-clinic",
+        "attributes": {
+          "kiosk_type": "wall-kiosk",
+          "proxy_supported": true,
+          "refrigerated": true,
+          "remaining_pickups": 17,
+          "service_ends": "2030-06-05T15:45:00Z",
+          "counter_group": "plateau-desk",
+          "mutex": "family-pickup-flow",
+          "salt": "counter-migration",
+          "variant_basis_points": 5000,
+          "error_limit": 0.2,
+          "minimum_observations": 5
+        },
+        "terms": [
+          "pickup"
+        ]
+      }
+    },
+    {
+      "id": "entrance-004",
+      "kind": "entrance",
+      "op": "put",
+      "body": {
+        "label": "Pickup kiosk family access flow / exception",
+        "text": "Pickup kiosk with chilled locker for sealed packages",
+        "scope": "willow-clinic",
+        "attributes": {
+          "kiosk_type": "wall-kiosk",
+          "proxy_supported": true,
+          "refrigerated": false,
+          "remaining_pickups": 17,
+          "service_ends": "2030-06-05T15:45:00Z",
+          "counter_group": "plateau-desk",
+          "mutex": "family-pickup-flow",
+          "salt": "counter-migration",
+          "variant_basis_points": 5000,
+          "error_limit": 0.2,
+          "minimum_observations": 5
+        },
+        "terms": [
+          "pickup"
+        ]
+      }
+    },
+    {
+      "id": "entrance-010",
+      "kind": "entrance",
+      "op": "put",
+      "body": {
+        "label": "Pickup kiosk family access flow / affiliate only",
+        "text": "Pickup kiosk with chilled locker for sealed packages",
+        "scope": "willow-clinic",
+        "attributes": {
+          "kiosk_type": "wall-kiosk",
+          "proxy_supported": true,
+          "refrigerated": true,
+          "remaining_pickups": 17,
+          "service_ends": "2030-06-05T15:45:00Z",
+          "counter_group": "plateau-desk",
+          "mutex": "family-pickup-flow",
+          "salt": "counter-migration",
+          "variant_basis_points": 5000,
+          "error_limit": 0.2,
+          "minimum_observations": 5
+        },
+        "groups": [
+          "regional-supervisor"
+        ]
+      }
+    },
+    {
+      "id": "entrance-018",
+      "kind": "entrance",
+      "op": "put",
+      "body": {
+        "label": "Pickup kiosk family access flow / next schedule",
+        "text": "Pickup kiosk with chilled locker for sealed packages",
+        "scope": "willow-clinic",
+        "attributes": {
+          "kiosk_type": "wall-kiosk",
+          "proxy_supported": true,
+          "refrigerated": true,
+          "remaining_pickups": 17,
+          "service_ends": "2030-06-05T15:45:00Z",
+          "counter_group": "plateau-desk",
+          "mutex": "family-pickup-flow",
+          "salt": "counter-migration",
+          "variant_basis_points": 5000,
+          "error_limit": 0.2,
+          "minimum_observations": 5
+        },
+        "valid_from": "2030-06-07T09:00:00Z"
+      }
+    },
+    {
+      "id": "entrance-025",
+      "kind": "entrance",
+      "op": "put",
+      "body": {
+        "label": "Pickup kiosk family access flow / previous schedule",
+        "text": "Pickup kiosk with chilled locker for sealed packages",
+        "scope": "willow-clinic",
+        "attributes": {
+          "kiosk_type": "wall-kiosk",
+          "proxy_supported": true,
+          "refrigerated": true,
+          "remaining_pickups": 17,
+          "service_ends": "2030-06-05T15:45:00Z",
+          "counter_group": "plateau-desk",
+          "mutex": "family-pickup-flow",
+          "salt": "counter-migration",
+          "variant_basis_points": 5000,
+          "error_limit": 0.2,
+          "minimum_observations": 5
+        },
+        "valid_until": "2030-06-05T13:58:00Z"
+      }
+    },
+    {
+      "id": "entrance-031",
+      "kind": "entrance",
+      "op": "put",
+      "body": {
+        "label": "Pickup kiosk family access flow / neighboring region",
+        "text": "Pickup kiosk with chilled locker for sealed packages",
+        "scope": "separate-branch",
+        "attributes": {
+          "kiosk_type": "wall-kiosk",
+          "proxy_supported": true,
+          "refrigerated": true,
+          "remaining_pickups": 17,
+          "service_ends": "2030-06-05T15:45:00Z",
+          "counter_group": "plateau-desk",
+          "mutex": "family-pickup-flow",
+          "salt": "counter-migration",
+          "variant_basis_points": 5000,
+          "error_limit": 0.2,
+          "minimum_observations": 5
+        }
+      }
+    }
+  ]
+}
